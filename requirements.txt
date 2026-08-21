@@ -1,0 +1,10 @@
+fastapi 
+uvicorn 
+duckdb 
+pandas 
+pydantic 
+openpyxl
+scikit-learn
+xgboost
+prefect
+pydantic

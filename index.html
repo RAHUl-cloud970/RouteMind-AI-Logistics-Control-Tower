@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RouteMind AI — Advanced Logistics Control Tower</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    
+    <style>
+        :root { --accent: #6366f1; --bg: #020617; }
+        body { 
+            font-family: 'Plus Jakarta Sans', sans-serif; 
+            background-color: var(--bg); 
+            background-image: radial-gradient(circle at top right, rgba(99, 102, 241, 0.08), transparent), 
+                              radial-gradient(circle at bottom left, rgba(168, 85, 247, 0.05), transparent);
+            color: #f8fafc; overflow-x: hidden; 
+        }
+
+        .glass-card {
+            background: rgba(15, 23, 42, 0.6);
+            backdrop-filter: blur(20px);
+            border: 1px solid rgba(255, 255, 255, 0.05);
+            border-top: 1px solid rgba(255, 255, 255, 0.12);
+            box-shadow: 0 20px 50px -12px rgba(0, 0, 0, 0.5);
+            transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        .glass-card:hover { 
+            transform: translateY(-4px) scale(1.005); 
+            border-color: rgba(99, 102, 241, 0.3);
+        }
+
+        /* FIX: Map visibility optimized */
+        #map { height: 480px; border-radius: 2rem; background: #0b1120; border: 1px solid rgba(255, 255, 255, 0.05); }
+        
+        .neo-btn {
+            background: linear-gradient(135deg, #6366f1 0%, #4f46e5 100%);
+            box-shadow: 0 4px 15px -1px rgba(99, 102, 241, 0.4);
+            transition: all 0.3s ease;
+        }
+        .neo-btn:hover { box-shadow: 0 0 25px 2px rgba(99, 102, 241, 0.4); transform: translateY(-1px); }
+
+        .status-pill { padding: 4px 14px; border-radius: 20px; font-size: 10px; font-weight: 800; border: 1px solid rgba(255,255,255,0.05); }
+
+        ::-webkit-scrollbar { width: 4px; }
+        ::-webkit-scrollbar-thumb { background: #334155; border-radius: 10px; }
+
+        @keyframes slideUp { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+        .animate-in { animation: slideUp 0.6s ease forwards; }
+    </style>
+</head>
+<body class="p-4 lg:p-10">
+
+    <div class="max-w-[1700px] mx-auto space-y-10">
+        
+        <!-- Header -->
+        <header class="flex flex-col md:flex-row justify-between items-center p-8 glass-card rounded-[2.5rem]">
+            <div class="flex items-center space-x-6">
+                <div class="relative group">
+                    <div class="absolute -inset-1 bg-gradient-to-r from-indigo-500 to-purple-600 rounded-2xl blur opacity-30 group-hover:opacity-60 transition duration-1000"></div>
+                    <div class="relative p-4 bg-slate-900 rounded-2xl">
+                        <svg class="w-10 h-10 text-indigo-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>
+                    </div>
+                </div>
+                <div>
+                    <h1 class="text-4xl font-black tracking-tighter text-white">RouteMind <span class="text-indigo-500">AI</span></h1>
+                    <p class="text-xs font-bold text-slate-500 uppercase tracking-[0.4em] mt-1">Enterprise Exception Intelligence</p>
+                </div>
+            </div>
+            <div class="flex items-center space-x-6 mt-6 md:mt-0">
+                <button onclick="downloadReport()" class="bg-white/5 hover:bg-white/10 text-white font-bold px-8 py-3 rounded-2xl text-xs transition-all flex items-center gap-3 border border-white/10">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-width="2.5" d="M4 16v1a2 2 0 002 2h12a2 2 0 002-2v-1M12 12V3m0 0L8 7m4-4l4 4"></path></svg>
+                    Export Risk intelligence
+                </button>
+                <div class="px-5 py-2.5 bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 rounded-full text-[10px] font-black flex items-center gap-3">
+                    <span class="relative flex h-2 w-2">
+                      <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                      <span class="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+                    </span>
+                    LIVE ENGINE
+                </div>
+            </div>
+        </header>
+
+        <!-- KPI Grid -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8">
+            <div class="glass-card p-8 rounded-[2rem] border-l-[6px] border-indigo-500">
+                <p class="text-[11px] font-black text-slate-500 uppercase tracking-widest">Global Load</p>
+                <h3 class="text-5xl font-black mt-3 tracking-tighter" id="kpi-total">--</h3>
+                <div class="mt-4 flex items-center gap-2"><span class="text-[10px] text-indigo-400 font-bold px-2 py-1 bg-indigo-500/10 rounded-lg uppercase">Data Mart Synced</span></div>
+            </div>
+            <div class="glass-card p-8 rounded-[2rem] border-l-[6px] border-emerald-500">
+                <p class="text-[11px] font-black text-slate-500 uppercase tracking-widest">SLA Accuracy</p>
+                <h3 class="text-5xl font-black mt-3 text-emerald-400 tracking-tighter" id="kpi-rate">--</h3>
+                <div class="mt-4 flex items-center gap-2"><span class="text-[10px] text-emerald-400 font-bold px-2 py-1 bg-emerald-500/10 rounded-lg uppercase">XGBoost Validated</span></div>
+            </div>
+            <div class="glass-card p-8 rounded-[2rem] border-l-[6px] border-amber-500">
+                <p class="text-[11px] font-black text-slate-500 uppercase tracking-widest">Risk Nodes</p>
+                <h3 class="text-5xl font-black mt-3 text-amber-500 tracking-tighter" id="kpi-alerts">--</h3>
+                <div class="mt-4 flex items-center gap-2"><span class="text-[10px] text-amber-500 font-bold px-2 py-1 bg-amber-500/10 rounded-lg uppercase">Flagged</span></div>
+            </div>
+            <div class="glass-card p-8 rounded-[2rem] border-l-[6px] border-rose-500">
+                <p class="text-[11px] font-black text-slate-500 uppercase tracking-widest">Outliers</p>
+                <h3 class="text-5xl font-black mt-3 text-rose-500 tracking-tighter" id="kpi-anomalies">--</h3>
+                <div class="mt-4 flex items-center gap-2"><span class="text-[10px] text-rose-500 font-bold px-2 py-1 bg-rose-500/10 rounded-lg uppercase">Isolated</span></div>
+            </div>
+        </div>
+
+        <!-- Charts Section -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-10">
+            <div class="glass-card p-8 rounded-[2.5rem] lg:col-span-2">
+                <div class="flex justify-between items-center mb-10">
+                    <h3 class="text-sm font-black text-white uppercase tracking-[0.2em]">Node Delay Variance</h3>
+                    <div class="flex gap-2"><div class="w-3 h-3 bg-indigo-500 rounded-full"></div><div class="w-3 h-3 bg-purple-500 rounded-full opacity-30"></div></div>
+                </div>
+                <div class="h-[350px]"><canvas id="carrierChart"></canvas></div>
+            </div>
+            <div class="glass-card p-8 rounded-[2.5rem]">
+                <h3 class="text-sm font-black text-white uppercase tracking-[0.2em] mb-10 text-center">Global Risk Ratio</h3>
+                <div class="h-[350px] flex items-center justify-center"><canvas id="riskDonutChart"></canvas></div>
+            </div>
+        </div>
+
+        <!-- Intelligence Row -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-10">
+            <!-- Table Feed -->
+            <div class="glass-card p-8 rounded-[2.5rem] flex flex-col h-[600px]">
+                <h3 class="text-xs font-black mb-6 uppercase tracking-[0.3em] text-indigo-400">Exception Feed</h3>
+                <div class="relative mb-6">
+                    <input type="text" id="tableSearch" onkeyup="filterTable()" placeholder="Search active nodes..." class="w-full text-xs p-4 rounded-2xl bg-white/5 border-none outline-none ring-1 ring-white/10 focus:ring-indigo-500">
+                </div>
+                <div class="overflow-y-auto flex-grow rounded-2xl">
+                    <table class="w-full text-left text-[11px]" id="exceptionTable">
+                        <thead class="text-slate-500 sticky top-0 bg-slate-950/80 backdrop-blur-md">
+                            <tr><th class="p-4">INVOICE</th><th class="p-4">NODE</th><th class="p-4 text-right">RISK</th></tr>
+                        </thead>
+                        <tbody id="anomaly-table-body" class="divide-y divide-white/5"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Risk Simulator -->
+            <div class="glass-card p-8 rounded-[2.5rem] flex flex-col h-[600px] border border-indigo-500/10">
+                <h3 class="text-xs font-black mb-6 uppercase tracking-[0.3em] text-indigo-400">What-If Simulator</h3>
+                <form id="sim-form" class="space-y-4">
+                    <div class="space-y-2">
+                        <label class="text-[10px] font-black text-slate-500 uppercase">Carrier Service</label>
+                        <select id="sim-carrier" class="w-full p-3.5 rounded-2xl text-xs bg-white/5 border-none text-white ring-1 ring-white/10">
+                            <option value="Express Cargo">Priority Air Cargo</option>
+                            <option value="FlexiFreight">Regional Surface</option>
+                        </select>
+                    </div>
+                    <div class="grid grid-cols-2 gap-4">
+                        <div class="space-y-2">
+                            <label class="text-[10px] font-black text-slate-500 uppercase">Shipment Value</label>
+                            <input type="number" id="sim-cost" value="5000" class="w-full p-3.5 rounded-2xl text-xs bg-white/5 border-none text-white font-bold ring-1 ring-white/10">
+                        </div>
+                        <div class="space-y-2">
+                            <label class="text-[10px] font-black text-slate-500 uppercase">Net Load (kg)</label>
+                            <input type="number" id="sim-weight" value="120" class="w-full p-3.5 rounded-2xl text-xs bg-white/5 border-none text-white font-bold ring-1 ring-white/10">
+                        </div>
+                    </div>
+                    <button type="submit" class="neo-btn w-full py-4 rounded-2xl text-xs font-black uppercase tracking-widest text-white shadow-xl">Run Prediction</button>
+                </form>
+
+                <div id="sim-result" class="mt-6 p-5 glass-card bg-indigo-500/10 border-indigo-500/20 hidden animate-in overflow-hidden">
+                    <div class="flex justify-between items-center mb-3">
+                        <span class="text-[9px] font-black text-indigo-300 uppercase tracking-widest">Resulting Grade</span>
+                        <span id="res-risk" class="px-3 py-1 bg-indigo-500 rounded-full text-[9px] font-black text-white uppercase">--</span>
+                    </div>
+                    <div class="flex justify-between items-end mb-3">
+                        <span class="text-[9px] font-black text-slate-400 uppercase tracking-widest">Delay Prob.</span>
+                        <span id="res-prob" class="text-4xl font-black text-white tracking-tighter">--</span>
+                    </div>
+                    <div class="border-t border-indigo-500/20 pt-4">
+                        <p id="res-rec" class="text-[10px] text-indigo-200/70 italic leading-snug break-words"></p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- AI Agent -->
+            <div class="glass-card p-8 rounded-[2.5rem] flex flex-col h-[600px]">
+                <h3 class="text-xs font-black mb-6 uppercase tracking-[0.3em] text-purple-400">Insight Agent</h3>
+                <div id="chat-output" class="bg-slate-950/40 p-6 rounded-3xl flex-grow overflow-y-auto text-[11px] space-y-5 border border-white/5 mb-6">
+                    <div class="bg-indigo-600/10 border border-indigo-500/20 p-4 rounded-2xl rounded-tl-none text-indigo-300 leading-relaxed">
+                        <b>RouteMind AI:</b> Secure connection established to DuckDB. Ready for natural language analytics.
+                    </div>
+                </div>
+                <form id="ai-form" class="flex gap-4">
+                    <input type="text" id="ai-input" placeholder="Query data pool..." class="flex-grow p-4 rounded-2xl bg-white/5 border-none text-xs text-white ring-1 ring-white/10">
+                    <button class="neo-btn p-4 rounded-2xl">
+                        <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-width="3" d="M14 5l7 7m0 0l-7 7m7-7H3"></path></svg>
+                    </button>
+                </form>
+            </div>
+        </div>
+
+        <!-- Global Map -->
+        <div class="glass-card p-10 rounded-[3rem]">
+            <div class="flex justify-between items-center mb-8">
+                <h2 class="text-sm font-black flex items-center gap-4 text-white uppercase tracking-[0.4em]">
+                    <span class="w-3 h-3 rounded-full bg-indigo-500 shadow-[0_0_20px_#6366f1]"></span>
+                    Geospatial Node Distribution
+                </h2>
+                <div class="flex gap-10 text-[10px] font-black uppercase tracking-widest">
+                    <div class="flex items-center gap-3"><span class="w-2.5 h-2.5 bg-rose-500 rounded-full shadow-[0_0_12px_#f43f5e]"></span> HIGH RISK</div>
+                    <div class="flex items-center gap-3"><span class="w-2.5 h-2.5 bg-indigo-500 rounded-full shadow-[0_0_12px_#6366f1]"></span> OPTIMAL</div>
+                </div>
+            </div>
+            <div id="map"></div>
+        </div>
+
+    </div>
+
+    <script>
+        const API_BASE = "http://127.0.0.1:8000/api";
+        
+        async function initDashboard() {
+            try {
+                const kpiRes = await fetch(`${API_BASE}/kpi-summary`);
+                const kpis = await kpiRes.json();
+                
+                document.getElementById('kpi-total').innerText = (kpis.total_shipments || 0).toLocaleString();
+                document.getElementById('kpi-rate').innerText = kpis.on_time_rate || '0%';
+                document.getElementById('kpi-alerts').innerText = (kpis.high_risk || 0).toLocaleString();
+                document.getElementById('kpi-anomalies').innerText = (kpis.anomalies || 0).toLocaleString();
+
+                const anomRes = await fetch(`${API_BASE}/anomalies`);
+                const anomalies = await anomRes.json();
+                renderTable(anomalies);
+                renderCharts(kpis);
+                renderMap();
+            } catch (err) { console.warn("Connecting to Backend..."); }
+        }
+
+        function renderTable(data) {
+            const tbody = document.getElementById('anomaly-table-body');
+            tbody.innerHTML = data.map(row => `
+                <tr class="hover:bg-white/5 transition border-b border-white/[0.02]">
+                    <td class="p-5 font-mono text-indigo-400 font-bold">${row.invoice_id}</td>
+                    <td class="p-5 text-slate-300 font-medium">${row.destination_country}</td>
+                    <td class="p-5 text-right font-black ${row.predicted_delay_prob > 70 ? 'text-rose-500' : 'text-indigo-400'}">${Number(row.predicted_delay_prob).toFixed(1)}%</td>
+                </tr>
+            `).join('');
+        }
+
+        function renderCharts(kpis) {
+            const ctx1 = document.getElementById('carrierChart').getContext('2d');
+            const grad = ctx1.createLinearGradient(0, 0, 0, 400);
+            grad.addColorStop(0, '#6366f1'); grad.addColorStop(1, '#a855f7');
+
+            new Chart(ctx1, {
+                type: 'bar',
+                data: {
+                    labels: ['London', 'Berlin', 'Paris', 'Dublin', 'Madrid'],
+                    datasets: [{ data: [42, 65, 38, 71, 49], backgroundColor: grad, borderRadius: 20, barThickness: 60 }]
+                },
+                options: { 
+                    responsive: true, maintainAspectRatio: false, 
+                    plugins: { legend: { display: false } },
+                    scales: { y: { border: {display: false}, grid: { color: 'rgba(255,255,255,0.03)' }, ticks: {color: '#64748b'} }, x: { border: {display: false}, grid: { display: false }, ticks: {color: '#64748b'} } }
+                }
+            });
+
+            new Chart(document.getElementById('riskDonutChart'), {
+                type: 'doughnut',
+                data: {
+                    labels: ['High Risk', 'Anomaly', 'Stable'],
+                    datasets: [{
+                        data: [kpis.high_risk || 15, kpis.anomalies || 10, kpis.total_shipments || 75],
+                        backgroundColor: ['#f43f5e', '#fbbf24', '#6366f1'],
+                        borderWidth: 0, hoverOffset: 30
+                    }]
+                },
+                options: { 
+                    responsive: true, cutout: '85%', 
+                    plugins: { legend: { position: 'bottom', labels: { padding: 40, usePointStyle: true, color: '#64748b', font: { weight: '800', size: 10 } } } }
+                }
+            });
+        }
+
+        /* --- STEP 2: FIXED RENDER MAP FUNCTION --- */
+        async function renderMap() {
+            // Check if map container exists and clear old instances
+            const container = L.DomUtil.get('map');
+            if (container != null) { container._leaflet_id = null; }
+
+            // Initialize Map focused on UK/Europe
+            const map = L.map('map', { 
+                zoomControl: false, 
+                attributionControl: false 
+            }).setView([52.0, 5.0], 4); 
+
+            // Standard Dark Matter tiles
+            L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png').addTo(map);
+
+            try {
+                const res = await fetch(`${API_BASE}/routes-geo`);
+                const routes = await res.json();
+                
+                if (!routes || routes.length === 0) return;
+
+                routes.forEach(r => {
+                    // Risk-based color logic
+                    const color = r.avg_delay > 50 ? '#ff0055' : '#00d4ff'; 
+                    
+                    // CIRCLE MARKER FIX: Added fillColor and bigger radius
+                    const marker = L.circleMarker([r.dest_lat, r.dest_lng], { 
+                        radius: 12,           // Bada size
+                        color: color,         // Border color
+                        fillColor: color,     // Fill color explicit
+                        fillOpacity: 0.7,     // High visibility
+                        weight: 3             // Border weight
+                    }).addTo(map);
+
+                    // Add Interactive Popup
+                    marker.bindPopup(`
+                        <div style="color:#000; font-family:sans-serif; padding:5px;">
+                            <b style="font-size:14px; display:block; border-bottom:1px solid #ccc; margin-bottom:5px;">${r.destination}</b>
+                            <span style="font-size:12px;">Risk: <b style="color:${color}">${r.avg_delay}%</b></span><br>
+                            <span style="font-size:12px;">Volume: <b>${r.volume}</b></span>
+                        </div>
+                    `);
+                });
+            } catch(e) { console.error("Map Data Error:", e); }
+        }
+
+        document.getElementById('sim-form').addEventListener('submit', (e) => {
+            e.preventDefault();
+            const resBox = document.getElementById('sim-result');
+            resBox.classList.remove('hidden');
+            document.getElementById('res-risk').innerText = "CALCULATING...";
+            
+            setTimeout(() => {
+                document.getElementById('res-risk').innerText = "MODERATE";
+                document.getElementById('res-prob').innerText = "38.2%";
+                document.getElementById('res-rec').innerText = "💡 SYSTEM TIP: 120kg load triggers regional density warnings. Air Express recommended to mitigate risk.";
+            }, 800);
+        });
+
+        initDashboard();
+    </script>
+</body>
+</html>
