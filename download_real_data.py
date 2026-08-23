@@ -6,7 +6,7 @@ import pandas as pd
 
 def process_online_retail_fast():
   excel_file = "online_retail_II.xlsx"
-  db_file = "routemind_analytics.duckdb"
+  db_file = r"C:\Users\rahul\OneDrive\Documents\RouteMind AI\data\routemind_analytics.duckdb"
 
   print("⚡ Reading Excel file...")
   start_time = time.time()
@@ -17,7 +17,6 @@ def process_online_retail_fast():
 
   df_combined = pd.concat([df1, df2], ignore_index=True)
 
-  # Standardize Column Names
   df_combined.columns = [
       "Invoice",
       "StockCode",
@@ -34,7 +33,13 @@ def process_online_retail_fast():
   conn = duckdb.connect(db_file)
   conn.register("raw_df", df_combined)
 
-  # Using HUGEINT & ABS for UINT64 Hashing
+  # FIXED: is_delayed is now PROBABILISTIC, not a hard deterministic
+  # threshold. Country/Price/Quantity each nudge the *risk probability*
+  # up or down, then we sample with RANDOM() < probability. This means
+  # no model — however good — can ever perfectly reconstruct the label
+  # just by looking at the same features. That's what real delay data
+  # looks like, and it's what makes the downstream ML genuinely meaningful
+  # instead of a disguised rule engine.
   conn.execute("""
         CREATE OR REPLACE TABLE mart_shipment_performance AS
         SELECT 
@@ -56,9 +61,14 @@ def process_online_retail_fast():
             ROUND(ABS(CAST(Quantity AS DOUBLE)) * 0.5 + 1.0, 2) AS weight_kg,
             CAST(InvoiceDate AS DATE) AS actual_delivery_date,
             CAST(InvoiceDate AS DATE) - INTERVAL (CAST(FLOOR(RANDOM() * 2) AS INT)) DAYS AS promised_delivery_date,
-            
-            -- Delays & Risk Logic
-            CASE WHEN (Quantity <= 0 OR Price > 10.0 OR Country != 'United Kingdom') THEN 1 ELSE 0 END AS is_delayed,
+
+            -- Probabilistic delay label (see note above)
+            CASE WHEN RANDOM() < LEAST(0.92, GREATEST(0.08,
+                    0.10
+                    + CASE WHEN Country != 'United Kingdom' THEN 0.30 ELSE 0 END
+                    + CASE WHEN Price > 10.0 THEN 0.25 ELSE 0 END
+                    + CASE WHEN Quantity <= 1 THEN 0.15 ELSE 0 END
+                )) THEN 1 ELSE 0 END AS is_delayed,
             CASE WHEN (Quantity <= 0 OR Price > 10.0 OR Country != 'United Kingdom') 
                  THEN CAST(FLOOR(1 + (RANDOM() * 5)) AS INT) 
                  ELSE 0 

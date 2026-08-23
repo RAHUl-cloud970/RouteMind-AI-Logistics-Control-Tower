@@ -55,12 +55,12 @@ def get_kpis():
     conn = duckdb.connect(DB_PATH, read_only=True)
     try:
         res = conn.execute("""
-            SELECT 
-                COUNT(*), 
+            SELECT
+                COUNT(*),
                 AVG(CASE WHEN predicted_delay_prob < 50 THEN 1 ELSE 0 END) * 100,
                 COUNT(CASE WHEN predicted_delay_prob > 70 THEN 1 END),
                 COUNT(CASE WHEN is_anomaly THEN 1 END)
-            FROM analytics.ml_shipment_predictions
+            FROM ml_shipment_predictions
         """).fetchone()
         return {
             "total_shipments": res[0] or 0,
@@ -71,12 +71,21 @@ def get_kpis():
     finally:
         conn.close()
 
-# 2. Table Data Endpoint
+# 2. Table Data Endpoint (aliased so index.html's row.invoice_id /
+#    row.destination_country resolve correctly)
 @app.get("/api/anomalies")
 def get_table():
     conn = duckdb.connect(DB_PATH, read_only=True)
     try:
-        data = conn.execute("SELECT * FROM analytics.ml_shipment_predictions ORDER BY predicted_delay_prob DESC LIMIT 50").df()
+        data = conn.execute("""
+            SELECT
+                shipment_id AS invoice_id,
+                destination AS destination_country,
+                *
+            FROM ml_shipment_predictions
+            ORDER BY predicted_delay_prob DESC
+            LIMIT 50
+        """).df()
         return data.to_dict(orient="records")
     finally:
         conn.close()
@@ -87,15 +96,15 @@ def get_routes_geo():
     conn = duckdb.connect(DB_PATH, read_only=True)
     try:
         query = """
-            SELECT destination_country, COUNT(*) as volume, AVG(predicted_delay_prob) as avg_delay
-            FROM analytics.ml_shipment_predictions 
-            GROUP BY destination_country
+            SELECT destination, COUNT(*) as volume, AVG(predicted_delay_prob) as avg_delay
+            FROM ml_shipment_predictions
+            GROUP BY destination
         """
         rows = conn.execute(query).df().to_dict(orient="records")
-        
+
         geo_data = []
         for r in rows:
-            country = r['destination_country']
+            country = r['destination']
             if country in coords:
                 geo_data.append({
                     "destination": country,
@@ -111,13 +120,12 @@ def get_routes_geo():
 # 4. What-If Risk Simulation Endpoint
 @app.post("/api/simulate-risk")
 def simulate_risk(data: SimulationInput):
-    # ML model placeholder logic for real-time simulation
     base_prob = 35.0
     if "Priority" in data.carrier: base_prob -= 10.0
     if data.weight_kg > 100: base_prob += 20.0
-    
+
     risk_level = "HIGH" if base_prob > 60 else "MODERATE" if base_prob > 30 else "LOW"
-    
+
     return {
         "risk_level": risk_level,
         "delay_probability": f"{round(base_prob, 1)}%",
@@ -131,13 +139,15 @@ def ai_agent(req: QueryReq):
     conn = duckdb.connect(DB_PATH, read_only=True)
     try:
         if "risk" in p or "highest" in p:
-            res = conn.execute("SELECT destination_country FROM analytics.ml_shipment_predictions ORDER BY predicted_delay_prob DESC LIMIT 1").fetchone()
+            res = conn.execute(
+                "SELECT destination FROM ml_shipment_predictions ORDER BY predicted_delay_prob DESC LIMIT 1"
+            ).fetchone()
             ans = f"The highest risk destination is currently **{res[0]}**."
         elif "total" in p or "revenue" in p:
-            res = conn.execute("SELECT SUM(total_order_value) FROM analytics.ml_shipment_predictions").fetchone()
+            res = conn.execute("SELECT SUM(order_value) FROM ml_shipment_predictions").fetchone()
             ans = f"Total analyzed order value is **${res[0]:,.2f}**."
         else:
-            res = conn.execute("SELECT COUNT(*) FROM analytics.ml_shipment_predictions").fetchone()
+            res = conn.execute("SELECT COUNT(*) FROM ml_shipment_predictions").fetchone()
             ans = f"I've analyzed {res[0]:,} shipments. Try asking about 'highest risk country' or 'total revenue'."
         return {"answer": ans}
     finally:
@@ -148,7 +158,7 @@ def ai_agent(req: QueryReq):
 def export_report():
     conn = duckdb.connect(DB_PATH, read_only=True)
     try:
-        df = conn.execute("SELECT * FROM analytics.ml_shipment_predictions").df()
+        df = conn.execute("SELECT * FROM ml_shipment_predictions").df()
         csv_data = df.to_csv(index=False)
         return Response(
             content=csv_data,

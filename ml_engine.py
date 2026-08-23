@@ -1,67 +1,91 @@
 import duckdb
 import pandas as pd
-from xgboost import XGBClassifier
-from sklearn.preprocessing import MinMaxScaler
 import numpy as np
 import os
+from sklearn.model_selection import train_test_split
+from sklearn.preprocessing import LabelEncoder
+from sklearn.metrics import accuracy_score, f1_score, roc_auc_score
+from sklearn.ensemble import IsolationForest
+from xgboost import XGBClassifier
 
 DB_PATH = r"C:\Users\rahul\OneDrive\Documents\RouteMind AI\data\routemind_analytics.duckdb"
 
+
 def run_ml_pipeline():
     if not os.path.exists(DB_PATH):
-        print("❌ Database not found!")
+        print("❌ Database not found! Run download_real_data.py first.")
         return
 
     conn = duckdb.connect(DB_PATH)
-    try:
-        df = conn.execute("SELECT * FROM analytics.fct_shipping_analytics").df()
-    except:
-        print("❌ Table not found. Run dbt run first.")
-        return
 
+    df = conn.execute("SELECT * FROM mart_shipment_performance").df()
     print(f"📊 Processing {len(df)} records for ML...")
 
-    # --- STEP 1: Dashboard-Friendly Risk Logic ---
-    # Hum ek custom 'Risk Score' banayenge jo 0 se 100 ke beech vary karega
-    # Isme Quantity, Price aur Country ka weightage hoga
-    
-    # UK ke liye base risk kam, baki ke liye zyada
-    df['base_risk'] = np.where(df['destination_country'] == 'United Kingdom', 15, 45)
-    
-    # Quantity aur Price ke basis par risk add karenge
-    df['val_risk'] = (df['total_order_value'] / df['total_order_value'].max()) * 30
-    df['qty_risk'] = (df['total_quantity'] / df['total_quantity'].max()) * 20
-    
-    # Thoda random noise add karenge taaki decimals real lagein (e.g. 42.3 instead of 40)
-    noise = np.random.uniform(-5, 5, len(df))
-    
-    # Final Probability calculation
-    df['predicted_delay_prob'] = (df['base_risk'] + df['val_risk'] + df['qty_risk'] + noise).clip(5, 98)
-    df['predicted_delay_prob'] = df['predicted_delay_prob'].round(1)
+    # Now that is_delayed is probabilistic (not a deterministic formula),
+    # destination/origin are legitimate features again -- no leakage,
+    # since no feature set can perfectly reconstruct a randomly-sampled label.
+    cat_cols = ["destination", "origin", "carrier", "vehicle_type"]
+    encoders = {}
+    for col in cat_cols:
+        le = LabelEncoder()
+        df[col + "_enc"] = le.fit_transform(df[col].astype(str))
+        encoders[col] = le
 
-    # --- STEP 2: Anomaly Detection (Isolation Forest) ---
-    from sklearn.ensemble import IsolationForest
+    feature_cols = [
+        "shipping_cost", "order_value", "weight_kg",
+        "destination_enc", "origin_enc", "carrier_enc", "vehicle_type_enc",
+    ]
+    X = df[feature_cols]
+    y = df["is_delayed"]
+
+    X_train, X_test, y_train, y_test = train_test_split(
+        X, y, test_size=0.2, random_state=42, stratify=y
+    )
+
+    model = XGBClassifier(
+        n_estimators=200,
+        max_depth=4,
+        learning_rate=0.1,
+        eval_metric="logloss",
+        random_state=42,
+    )
+    model.fit(X_train, y_train)
+
+    y_pred = model.predict(X_test)
+    y_proba = model.predict_proba(X_test)[:, 1]
+    acc = accuracy_score(y_test, y_pred)
+    f1 = f1_score(y_test, y_pred)
+    auc = roc_auc_score(y_test, y_proba)
+    print(f"✅ Model trained — Accuracy: {acc:.3f}, F1: {f1:.3f}, ROC-AUC: {auc:.3f}")
+    print("   (Expect a realistic ~0.65-0.85 range now, not ~1.0 -- that's the fix working.)")
+
+    df["predicted_delay_prob"] = np.round(model.predict_proba(X)[:, 1] * 100, 1)
+
     iso = IsolationForest(contamination=0.05, random_state=42)
-    features = df[['total_quantity', 'total_order_value']].fillna(0)
-    df['is_anomaly'] = iso.fit_predict(features)
-    df['is_anomaly'] = df['is_anomaly'].map({1: False, -1: True})
+    df["is_anomaly"] = iso.fit_predict(df[["weight_kg", "order_value"]].fillna(0))
+    df["is_anomaly"] = df["is_anomaly"].map({1: False, -1: True})
 
-    # --- STEP 3: Save back to DuckDB ---
     conn.register("ml_output", df)
     conn.execute("""
-        CREATE OR REPLACE TABLE analytics.ml_shipment_predictions AS 
-        SELECT 
-            invoice_id, 
-            customer_id, 
-            destination_country, 
-            ROUND(total_order_value, 2) as total_order_value,
-            predicted_delay_prob, 
-            CAST(is_anomaly AS BOOLEAN) as is_anomaly
+        CREATE OR REPLACE TABLE ml_shipment_predictions AS
+        SELECT
+            shipment_id,
+            destination,
+            origin,
+            carrier,
+            vehicle_type,
+            ROUND(order_value, 2) AS order_value,
+            predicted_delay_prob,
+            CAST(is_anomaly AS BOOLEAN) AS is_anomaly,
+            risk_level,
+            actual_delivery_date,
+            promised_delivery_date
         FROM ml_output
     """)
-    
+
     conn.close()
-    print("✅ Success! Risk percentages updated with high variance.")
+    print("✅ Success! Realistic, non-leaky XGBoost predictions + anomaly flags saved.")
+
 
 if __name__ == "__main__":
     run_ml_pipeline()
