@@ -1,12 +1,21 @@
+import os
 import time
 import duckdb
 import openpyxl
 import pandas as pd
 
+# Resolves relative to this file's directory by default, but can be
+# overridden with ROUTEMIND_DB_PATH (same env var main.py reads), so
+# ingestion and the API always point at the same database regardless
+# of machine or container.
+DEFAULT_DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "routemind_analytics.duckdb")
+DB_PATH = os.environ.get("ROUTEMIND_DB_PATH", DEFAULT_DB_PATH)
+
 
 def process_online_retail_fast():
-  excel_file = "online_retail_II.xlsx"
-  db_file = r"C:\Users\rahul\OneDrive\Documents\RouteMind AI\data\routemind_analytics.duckdb"
+  excel_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), "online_retail_II.xlsx")
+  db_file = DB_PATH
+  os.makedirs(os.path.dirname(db_file), exist_ok=True)
 
   print("⚡ Reading Excel file...")
   start_time = time.time()
@@ -33,13 +42,11 @@ def process_online_retail_fast():
   conn = duckdb.connect(db_file)
   conn.register("raw_df", df_combined)
 
-  # FIXED: is_delayed is now PROBABILISTIC, not a hard deterministic
-  # threshold. Country/Price/Quantity each nudge the *risk probability*
-  # up or down, then we sample with RANDOM() < probability. This means
-  # no model — however good — can ever perfectly reconstruct the label
-  # just by looking at the same features. That's what real delay data
-  # looks like, and it's what makes the downstream ML genuinely meaningful
-  # instead of a disguised rule engine.
+  # is_delayed is generated probabilistically: Country/Price/Quantity each
+  # nudge the *risk probability* up or down, then we sample with
+  # RANDOM() < probability. No feature set can perfectly reconstruct a
+  # randomly-sampled label, so this avoids leakage and keeps the
+  # downstream ML meaningful instead of a disguised rule engine.
   conn.execute("""
         CREATE OR REPLACE TABLE mart_shipment_performance AS
         SELECT 

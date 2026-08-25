@@ -1,9 +1,0 @@
-routemind_dbt:
-  target: dev
-  outputs:
-    dev:
-      type: duckdb
-      # FIXED: Pura absolute path use karein
-      path: "C:\\Users\\rahul\\OneDrive\\Documents\\RouteMind AI\\data\\routemind_analytics.duckdb"
-      schema: analytics
-      threads: 1

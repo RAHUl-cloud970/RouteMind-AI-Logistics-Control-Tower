@@ -3,9 +3,11 @@ import pandas as pd
 import duckdb
 import os
 
-# FIXED: Path ko OneDrive wale main path se align kiya taaki dbt ko data mile
-DB_PATH = r"C:\Users\rahul\OneDrive\Documents\RouteMind AI\data\routemind_analytics.duckdb"
-CSV_PATH = "online_retail_II.xlsx" 
+# Uses the same ROUTEMIND_DB_PATH env var as main.py and download_real_data.py
+# so every part of the pipeline reads/writes the same database file.
+DEFAULT_DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "routemind_analytics.duckdb")
+DB_PATH = os.environ.get("ROUTEMIND_DB_PATH", DEFAULT_DB_PATH)
+CSV_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "online_retail_II.xlsx")
 
 @task(name="Extract Raw Logistics Data", retries=2, retry_delay_seconds=5)
 def extract_data(file_path: str) -> pd.DataFrame:
@@ -40,7 +42,7 @@ def load_to_duckdb(df: pd.DataFrame, db_path: str):
     conn.execute("CREATE SCHEMA IF NOT EXISTS raw;")
     conn.register("temp_df", df)
     
-    # FIXED: Table name ko 'raw_retail_data' kiya taaki dbt models chalein
+    # Table name matches what downstream dbt models expect.
     conn.execute("CREATE OR REPLACE TABLE raw.raw_retail_data AS SELECT * FROM temp_df;")
     
     conn.close()

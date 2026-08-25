@@ -1,9 +1,12 @@
 venv/
 .venv/
 __pycache__/
-data/*.duckdb
-*.xlsx
+*.duckdb
 *.csv
 .env
 target/
 logs/
+# Ignore any other/generated xlsx files, but keep the source dataset
+# tracked so Docker builds (e.g. on Railway/Render) can regenerate the DB.
+*.xlsx
+!online_retail_II.xlsx
